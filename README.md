@@ -108,9 +108,9 @@ Streamline your homelab management with auto-detecting MOTD generators, bulk ope
 cd ~
 git clone https://github.com/JBakers/homelab-tools.git
 
-# Run the installer (requires sudo for /opt installation)
+# Run the installer
 cd homelab-tools
-./install.sh
+sudo ./install.sh
 
 # Reload your shell
 source ~/.bashrc

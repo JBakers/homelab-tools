@@ -1,9 +1,9 @@
-# 🏠 Homelab Management Tools v3.6.3
+# 🏠 Homelab Management Tools v3.7.0
 
-[![Version](https://img.shields.io/badge/version-3.6.3-blue.svg)](https://github.com/JBakers/homelab-tools/releases)
+[![Tests](https://github.com/JBakers/homelab-tools/actions/workflows/test.yml/badge.svg?branch=develop)](https://github.com/JBakers/homelab-tools/actions/workflows/test.yml)
+[![Version](https://img.shields.io/badge/version-3.7.0-blue.svg)](https://github.com/JBakers/homelab-tools/releases)
 [![License](https://img.shields.io/badge/license-GPL--v3-blue.svg)](LICENSE)
 [![Shell](https://img.shields.io/badge/shell-bash-lightgrey.svg)](https://www.gnu.org/software/bash/)
-[![Tests](https://img.shields.io/badge/tests-42%20tests%20%7C%2098%25-brightgreen.svg)](https://github.com/JBakers/homelab-tools)
 
 > **Professional command-line toolkit for managing homelab infrastructure with beautiful, colorful interfaces and intelligent automation.**
 
@@ -13,14 +13,16 @@ Streamline your homelab management with auto-detecting MOTD generators, bulk ope
 
 ### 🎯 Smart Detection
 
-- **60+ Services Auto-Detected** - Pi-hole, Plex, *arr stack, Home Assistant, Nextcloud, and more
+- **73 Services Auto-Detected** - Pi-hole, Plex, *arr stack, Home Assistant, Nextcloud, and more
 - **Intelligent Defaults** - Automatic service names, descriptions, and port configurations
+- **Smart Port Detection** - Auto-detect custom ports via config, Docker, or listening ports
 - **Custom Services** - Easy fallback for any custom application
 
 ### 🎨 Beautiful Interface
 
 - **Clean & Functional MOTDs** - Professional login screens with system info (default)
-- **Optional ASCII Art** - 5 colorful styles including rainbow banners with `toilet -F gay`
+- **ASCII Art (10 styles)** - Future/Standard rainbow, mono, big/small, emboss, pagga, trek, term (toilet/figlet)
+- **Custom MOTD Designer** - New `motd-designer` to build MOTDs with selectable blocks & ASCII header
 - **Color-Coded Output** - Clear visual feedback with ANSI colors
 - **Interactive Menus** - Arrow key navigation (↑↓, j/k), q=cancel everywhere
 - **Checkbox Selection** - Multi-select for batch operations
@@ -37,6 +39,30 @@ Streamline your homelab management with auto-detecting MOTD generators, bulk ope
   - Only removes HLT MOTDs on undeploy (preserves third-party configs)
 - **Undeploy Support** - Remove MOTDs from single host or all hosts (`undeploy-motd --all`)
 - **Retry Failed** - Bulk deploy shows failed hosts with retry option
+
+### 🎨 ASCII Styles (10 options)
+
+| # | Style | Font/Filter | Notes |
+|---|-------|-------------|-------|
+| 1 | Clean & Functional | none | No ASCII, info-only |
+| 2 | Rainbow Future | toilet: future, gay | Colorful, modern |
+| 3 | Rainbow Standard | toilet: standard, gay | Classic rainbow |
+| 4 | Mono Future | toilet: future | Modern mono |
+| 5 | Big Mono | toilet: bigmono9 | Large, bold |
+| 6 | Small/Smblock | toilet: smblock | Compact |
+| 7 | Emboss | toilet: emboss | Raised effect |
+| 8 | Pagga Rounded | toilet: pagga | Rounded dots |
+| 9 | Trek | toilet: trek | Sci-fi style |
+| 10 | Term Wide | toilet: term | Wide terminal font |
+
+> Preview/selection is in `generate-motd` (interactive). Non-interactive defaults to Rainbow Future if toilet is available.
+
+### 🛠️ MOTD Designer (new)
+
+- Command: `motd-designer`
+- Interactive mode: choose template name, header, ASCII style, blocks (hostname/IP/uptime/load/disk)
+- Non-interactive: `motd-designer --name svc --style clean --header "Title" --blocks hostname,ip,uptime`
+- Outputs to `~/.local/share/homelab-tools/templates/<name>.sh` with HLT markers
 - **Deployment Status** - Track deployments with `list-templates -s` (🟢 deployed, 🟡 ready, 🔴 stale)
 - **Interactive Preview** - Preview templates with `list-templates -v`
 
@@ -65,11 +91,12 @@ Streamline your homelab management with auto-detecting MOTD generators, bulk ope
 - **Input Validation** - Protection against command injection attacks
 - **Non-Interactive Mode** - `install.sh --non-interactive` for automated setups
 - **Optional toilet install** - Installer prompts to install ASCII art support
-- **Test Suite** - 42 automated tests with 98% coverage in Docker environment
+- **Test Suite** - 65 automated tests with 97% coverage in Docker environment
   - Static tests (syntax, ShellCheck, help formatting)
   - Functional tests (generate, deploy, list, delete)
   - Menu navigation tests (expect scripts)
   - SSH deployment tests (mock servers)
+  - Security tests (injection prevention)
   - Edge case handling
 
 ## 📦 Installation
@@ -81,9 +108,9 @@ Streamline your homelab management with auto-detecting MOTD generators, bulk ope
 cd ~
 git clone https://github.com/JBakers/homelab-tools.git
 
-# Run the installer (requires sudo for /opt installation)
+# Run the installer
 cd homelab-tools
-./install.sh
+sudo ./install.sh
 
 # Reload your shell
 source ~/.bashrc
@@ -257,12 +284,17 @@ All commands are available directly in your terminal:
 | `bulk-generate-motd` | Generate for all hosts | `bulk-generate-motd` |
 | `deploy-motd` | Deploy to remote host | `deploy-motd pihole` |
 | `undeploy-motd` | Remove deployed MOTD | `undeploy-motd --all` |
+| `hlt-clean` | Remove old HLT MOTD leftovers (run on Proxmox host, dry run by default) | `hlt-clean --apply` |
 | `list-templates` | Show/preview templates | `list-templates -v` |
 | `delete-template` | Delete template(s) | `delete-template` |
 | `edit-hosts` | Manage SSH hosts | `edit-hosts` |
 | `edit-config` | Edit homelab config | `edit-config` |
 | `copykey` | Distribute SSH keys | `copykey` |
 | `cleanup-keys` | Remove SSH host keys | `cleanup-keys pihole` |
+
+### Proxmox mode
+
+Run HLT on the Proxmox VE host and it reaches your LXC containers with `pct` instead of SSH: no `~/.ssh/config` or keys needed. Use the container's hostname (e.g. `deploy-motd pihole1`) or its ID; the Proxmox host's own name deploys to the host itself. `bulk-generate-motd` and `undeploy-motd --all` then cover the host plus all running containers. Set `HLT_TRANSPORT=ssh` to use SSH anyway.
 
 ### 📖 Built-in Help
 

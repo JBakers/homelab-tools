@@ -57,9 +57,14 @@ show_help() {
     echo ""
 }
 
-# Confirmation prompt
-# Args: $1 = prompt message
+#──────────────────────────────────────────────────────────────────────────────
+# Function: confirm_action
+# Description: Prompt user for yes/no confirmation
+# Arguments:
+#   $1 - Prompt message (default: "Are you sure?")
 # Returns: 0 if confirmed (y/Y), 1 otherwise
+# Globals: YELLOW, RESET
+#──────────────────────────────────────────────────────────────────────────────
 confirm_action() {
     local prompt="${1:-Are you sure?}"
     local response
@@ -73,7 +78,14 @@ confirm_action() {
     fi
 }
 
-# Initialize SSH config structure
+#──────────────────────────────────────────────────────────────────────────────
+# Function: init_ssh_config
+# Description: Initialize SSH config directory and file structure
+# Arguments: None
+# Returns: 0 on success
+# Globals: HOME, YELLOW, GREEN, RESET
+# Notes: Creates ~/.ssh and ~/.ssh/config if they don't exist
+#──────────────────────────────────────────────────────────────────────────────
 init_ssh_config() {
     if [[ ! -d "$HOME/.ssh" ]]; then
         echo -e "${YELLOW}→${RESET} Creating ~/.ssh directory..."
@@ -568,8 +580,8 @@ host_menu() {
         )
         
         local choice
-        show_arrow_menu "📋 Host Options" "${options[@]}"
-        choice="$MENU_RESULT"
+        choose_menu "📋 Host Options" "${options[@]}"
+        choice="$HLT_MENU_RESULT"
         
         if [[ "$choice" == "-1" ]]; then
             return 0
@@ -841,8 +853,8 @@ bulk_operations_menu() {
         )
         
         local choice
-        show_arrow_menu "📦 Bulk Operations" "${options[@]}"
-        choice="$MENU_RESULT"
+        choose_menu "📦 Bulk Operations" "${options[@]}"
+        choice="$HLT_MENU_RESULT"
         
         if [[ "$choice" == "-1" ]]; then
             return 0
@@ -880,8 +892,8 @@ interactive_menu() {
         )
         
         local choice
-        show_arrow_menu "$menu_title" "${options[@]}"
-        choice="$MENU_RESULT"
+        choose_menu "$menu_title" "${options[@]}"
+        choice="$HLT_MENU_RESULT"
         
         if [[ "$choice" == "-1" ]]; then
             clear
@@ -912,8 +924,8 @@ interactive_menu() {
                 host_array+=("← Back")
                 
                 local host_choice
-                show_arrow_menu "📋 Select Host" "${host_array[@]}"
-                host_choice="$MENU_RESULT"
+                choose_menu "📋 Select Host" "${host_array[@]}"
+                host_choice="$HLT_MENU_RESULT"
                 
                 if [[ "$host_choice" != "-1" ]] && [[ $host_choice -lt $((${#host_array[@]}-1)) ]]; then
                     host_menu "${host_array[$host_choice]}"

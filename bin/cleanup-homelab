@@ -26,7 +26,7 @@ find_orphaned_templates() {
     
     # Get all hosts from SSH config
     local active_hosts
-    active_hosts=$(grep "^Host " "$CONFIG_FILE" | awk '{print $2}' | grep -v '\*' | sort -u)
+    active_hosts=$(awk 'tolower($1)=="host" {for (i=2; i<=NF; i++) if ($i !~ /[*?!]/) print $i}' "$CONFIG_FILE" | sort -u)
     
     # Loop through all MOTD templates
     for template in "$MOTD_DIR"/*.sh; do

@@ -5,7 +5,7 @@
 # SSH options for security and robustness
 readonly SSH_CONFIG="$HOME/.ssh/config"
 readonly SSH_TIMEOUT=5
-readonly SSH_OPTIONS=(-o ConnectTimeout=$SSH_TIMEOUT -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null)
+readonly SSH_OPTIONS=(-o "ConnectTimeout=$SSH_TIMEOUT" -o StrictHostKeyChecking=accept-new)
 
 # Test SSH connectivity to a host
 # Usage: test_ssh_connection "hostname" [config_file]

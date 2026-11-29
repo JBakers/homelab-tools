@@ -96,7 +96,7 @@ if [[ -z "$HOST" ]]; then
     fi
     
     # Get all hosts from SSH config
-    hosts=$(grep "^Host " "$SSH_CONFIG" | awk '{print $2}' | grep -v '\*' | sort -u)
+    hosts=$(awk 'tolower($1)=="host" {for (i=2; i<=NF; i++) if ($i !~ /[*?!]/) print $i}' "$SSH_CONFIG" | sort -u)
     
     if [[ -z "$hosts" ]]; then
         echo -e "${YELLOW}⚠ No hosts found in host list${RESET}"
@@ -119,7 +119,7 @@ if [[ -z "$HOST" ]]; then
     menu_opts+=("All hosts|Cleanup keys for all hosts")
     
     choose_menu "Select Host" "${menu_opts[@]}"
-    choice=$MENU_RESULT
+    choice=$HLT_MENU_RESULT
     
     # Check if cancelled
     if [[ $choice -eq -1 ]]; then

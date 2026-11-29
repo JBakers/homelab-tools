@@ -1,5 +1,170 @@
 # Changelog - Homelab Tools
 
+## Unreleased - MOTD overhaul & cleanup
+
+### ✨ New
+- **`hlt-clean`**: removes MOTD leftovers of every HLT version. Run it on the Proxmox host (cleans the host itself and all running LXCs via `pct exec`) or with `--ssh <host>`. Dry run by default, `--apply` to clean. Files not made by HLT are only removed with `--remove-foreign` (a copy is kept in `/root/hlt-clean-backup/`).
+
+- **Proxmox mode (pct)**: on a Proxmox VE host `deploy-motd`, `undeploy-motd` and `bulk-generate-motd` reach containers via `pct exec`/`pct push` (by container hostname or ID) and the host itself directly. No SSH config or keys needed. Other machines keep using SSH; `HLT_TRANSPORT=ssh` forces SSH.
+
+### 🐛 Fixed
+- `bulk-generate-motd` quit silently when `~/.ssh/config` had no matching `Host` lines; its interactive mode piped wrong answers into `generate-motd`; it now also works from a plain git clone
+- Login showed `VERSION_CHECK_PLACEHOLDER: command not found` on pihole/docker/*arr hosts
+- `bulk-generate-motd` ignored the chosen ASCII style (style was read as Web UI port); now offers all styles
+- Non-interactive `generate-motd` used a different, simpler template; both modes now share one generator (stdin line 3 or `HLT_STYLE` picks the style)
+- Missing figlet fonts (`standard`, `trek`) produced an empty header; now falls back to `future`, then plain text
+- MOTD ran for every login shell (`su -`, `bash -l -c`) and leaked variables into the shell; it now only prints in interactive shells, runs in its own bash process, and is POSIX-safe
+- MOTD no longer calls `sudo pihole -v` (could hang the login on a password prompt); version checks are time-limited
+- Uptime/IP fallbacks for Alpine (no `uptime -p` / `hostname -I`)
+- `deploy-motd`: error path was unreachable under `set -e`; install is now one remote step as root or passwordless sudo
+- `deploy-motd` deleted `/etc/motd` and `/etc/update-motd.d/*` without backup; it now saves them in `/etc/hlt/` and silences them, and `undeploy-motd` restores them
+- Append mode lost the original MOTD on a second deploy
+- `uninstall.sh` removed remote MOTDs blindly; it now uses `undeploy-motd`
+- SSH helpers no longer disable host key checking (`accept-new` instead)
+
+### 🧹 Removed
+- Stale session/audit notes and generated test output from the repo
+
+## v3.7.0-dev.06 (2026-01-04) 🧪 COMPREHENSIVE TEST COVERAGE
+
+**Major Achievement:** 65 tests passing with 97% coverage!
+
+### ✨ NEW FEATURES
+
+#### ASCII Art Expansion (10 styles)
+- **4 new styles:** emboss, pagga, trek, term
+- **Style selection** in generate-motd interactive mode
+- **All styles tested** via test-ascii-styles-v2.sh
+
+#### MOTD Designer (`motd-designer` command)
+- **Interactive mode:** Choose name, header, style, blocks
+- **CLI mode:** `motd-designer --name svc --style clean --header "Title" --blocks hostname,ip`
+- **Block selection:** hostname, IP, uptime, load, disk
+- **HLT markers** automatically added
+
+### 🧪 NEW TEST SUITES
+
+#### Security Tests (test-security.sh)
+- **10 security tests** covering:
+  - Command injection prevention (5 payloads)
+  - Path traversal prevention
+  - Empty/long input handling
+  - Special character handling
+  - Newline injection
+
+#### Extended Coverage Tests
+- **test-edit-config.exp:** Config editing flow
+- **test-cleanup-keys.exp:** Key cleanup menu
+- **test-cleanup-homelab.exp:** Backup management
+- **test-motd-designer-interactive.exp:** Designer flow
+- **test-bulk-generate-wizard.exp:** Bulk wizard
+- **test-generate-preview.exp:** Style preview
+- **test-port-detection.sh:** Port config/detection
+- **test-edge-cases-extended.sh:** Edge cases
+
+### 📊 Statistics
+
+- **Tests:** 65 passing (100%)
+- **Coverage:** ~97%
+- **New test files:** 10
+- **New expect scripts:** 6
+
+---
+
+## v3.6.7-dev.08 (2026-01-03) 🎉 ALL AUDIT ISSUES COMPLETE!
+
+**Major Achievement:** ALL audit issues fixed including CI/CD pipeline!
+
+### ✨ NEW FEATURES
+
+#### AUDIT-3: CI/CD Pipeline (`.github/workflows/test.yml`)
+- **GitHub Actions** workflow for automated testing
+- **Triggers:** Push and PR to develop/main branches
+- **Jobs:** Static analysis, Docker tests, version check, BATS
+- **Badge:** README.md now shows live test status
+
+#### AUDIT-10: BATS Integration
+- **BATS 1.13** installed in test container
+- **26 BATS tests** in 2 suites (motd-generation.bats, motd-generation-v2.bats)
+- **bats-support** and **bats-assert** libraries included
+- **Section 12** added to run-tests.sh
+
+#### AUDIT-18: Post-install Verification
+- **7 verification checks** after installation
+- Validates: install dir, scripts, symlinks, lib files, VERSION, templates, executability
+- Shows clear pass/fail status with counts
+
+### 🔧 AUDIT FIXES (3, 10, 18, 24, 26, 27)
+
+- **AUDIT-3:** CI/CD Pipeline - GitHub Actions workflow ✅
+- **AUDIT-10:** BATS Integration - 26 tests, BATS 1.13 ✅
+- **AUDIT-18:** Post-install verification - 7 checks ✅
+- **AUDIT-24:** Performance - `${var,,}` instead of `tr` subprocess ✅
+- **AUDIT-26:** README badge - GitHub Actions test status ✅
+- **AUDIT-27:** Remove commented code - pre-refactor files deleted ✅
+
+### 🧪 NEW TEST SUITES (Fase 5)
+
+- **test-hlt-markers.sh:** 11 tests for HLT marker validation
+- **test-error-messages.sh:** 13 tests for error message quality
+- **test-deploy-log.sh:** Deploy log testing (SSH-dependent)
+
+### 🐛 BUG FIXES
+
+- **install.sh:** Fixed `((VERIFY_PASS++))` causing exit with `set -e`
+- **test-backup-menu.exp:** Fixed "Press Enter" prompt handling
+
+### 📊 Statistics
+
+- **Commits today:** 8
+- **Tests:** 54 core + 26 BATS = 80 total
+- **Pass rate:** 100%
+- **Audit completion:** 28/28 (100%) 🎉
+
+---
+
+## v3.6.7-dev.01 (2026-01-02) 🚀 MAJOR REFACTOR + SMART PORT DETECTION
+
+**Major Achievement:** All Audit Issues Fixed + P1 + P2 Complete!
+
+### ✨ NEW FEATURES
+
+#### P2: Smart Port Detection (`lib/port-detection.sh`)
+- **Multi-source detection** with priority order:
+  1. User config (`~/.config/homelab-tools/custom-ports.conf`)
+  2. Docker container inspection
+  3. Active listening ports (ss/netstat)
+  4. Fallback to service-presets.sh defaults
+- **Config file support** - Override default ports without editing scripts
+- **Functions:** `detect_port()`, `get_port_from_config()`, `get_port_from_docker()`, `get_port_from_listening()`
+- **XDG-compliant** config location
+
+#### AUDIT-16: Major Refactoring (`lib/service-presets.sh`)
+- **Extracted 380+ lines** from generate-motd (1060 → 684 lines, -36%)
+- **73 service presets** with complete configurations
+- **56 services with Web UI** and ports configured
+- **17 services without Web UI** (databases, VPNs, backup tools)
+- **New functions:** `detect_service_preset()`, `get_all_service_presets()`
+
+### 🔧 AUDIT FIXES (11-16)
+
+- **AUDIT-11:** Global Variable Namespace - HLT_ prefix for menu globals
+- **AUDIT-12:** Library Sourcing - Verified all use symlink resolution
+- **AUDIT-13:** Magic Numbers - Centralized in `lib/constants.sh`
+- **AUDIT-14:** Menu Systems - Standardized with `choose_menu()` wrapper
+- **AUDIT-15:** Function Documentation - JSDoc-style headers added
+- **AUDIT-16:** Refactored generate-motd (see above)
+
+### 📊 Statistics
+
+- **Commits today:** 10
+- **Lines refactored:** 380+ (extracted to lib/service-presets.sh)
+- **New libraries:** 2 (service-presets.sh, port-detection.sh)
+- **Tests:** 46/48 passing (96%)
+- **Audit completion:** 20/20 (excluding deferred CI/CD)
+
+---
+
 ## v3.6.4-dev.01 (2026-01-02) 🧪 TESTING INFRASTRUCTURE UPGRADE
 
 **Major Achievement:** Phase 1-2 Complete - Test Framework Foundation Built

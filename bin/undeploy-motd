@@ -163,7 +163,7 @@ undeploy_all() {
     
     # Get all hosts from SSH config
     local hosts
-    hosts=$(grep "^Host " "$ssh_config" | awk '{print $2}' | grep -v '\*' | sort -u)
+    hosts=$(awk 'tolower($1)=="host" {for (i=2; i<=NF; i++) if ($i !~ /[*?!]/) print $i}' "$ssh_config" | sort -u)
     local host_count
     host_count=$(echo "$hosts" | wc -w)
     

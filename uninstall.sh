@@ -122,7 +122,7 @@ echo ""
 echo -e "${YELLOW}[4/6]${RESET} Checking deployed MOTDs..."
 SSH_CONFIG="$HOME/.ssh/config"
 if [[ -f "$SSH_CONFIG" ]]; then
-    hosts=$(grep "^Host " "$SSH_CONFIG" | awk '{print $2}' | grep -v '\*' | sort -u)
+    hosts=$(awk 'tolower($1)=="host" {for (i=2; i<=NF; i++) if ($i !~ /[*?!]/) print $i}' "$SSH_CONFIG" | sort -u)
     host_count=$(echo "$hosts" | wc -w)
 
     if [[ $host_count -gt 0 ]]; then

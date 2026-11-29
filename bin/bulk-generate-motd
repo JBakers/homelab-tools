@@ -80,7 +80,7 @@ while true; do
         echo -e "${RED}✗ SSH config not found: $SSH_CONFIG${RESET}"
         echo ""
         echo -e "  Create it first with:"
-        echo -e "  ${GREEN}edit-ssh${RESET}"
+        echo -e "  ${GREEN}edit-hosts${RESET}"
         exit 1
     fi
 
@@ -88,14 +88,14 @@ while true; do
     mkdir -p "$TEMPLATES_DIR"
 
     # Read all hosts from SSH config
-    hosts=$(grep "^Host " "$SSH_CONFIG" | awk '{print $2}' | grep -v '\*' | sort -u)
-    host_count=$(echo "$hosts" | wc -l)
+    hosts=$(awk 'tolower($1)=="host" {for (i=2; i<=NF; i++) if ($i !~ /[*?!]/) print $i}' "$SSH_CONFIG" | sort -u)
+    host_count=$(printf '%s\n' "$hosts" | grep -c . || true)
 
     if [[ $host_count -eq 0 ]]; then
         echo -e "${YELLOW}⚠ No hosts found in SSH config${RESET}"
         echo ""
         echo -e "  Add hosts with:"
-        echo -e "  ${GREEN}edit-ssh${RESET}"
+        echo -e "  ${GREEN}edit-hosts${RESET}"
         exit 0
     fi
 

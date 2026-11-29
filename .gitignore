@@ -83,5 +83,6 @@ __pycache__/
 .dev-workspace
 
 # Generated test output
-.test-env/results/
+.test-env/results/*
+!.test-env/results/.gitkeep
 .test-env/ux/.ux-test-results

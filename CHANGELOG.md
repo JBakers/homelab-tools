@@ -1,5 +1,30 @@
 # Changelog - Homelab Tools
 
+## Unreleased - MOTD overhaul & cleanup
+
+### ✨ New
+- **`hlt-clean`**: removes MOTD leftovers of every HLT version. Run it on the Proxmox host (cleans the host itself and all running LXCs via `pct exec`) or with `--ssh <host>`. Dry run by default, `--apply` to clean. Files not made by HLT are only removed with `--remove-foreign` (a copy is kept in `/root/hlt-clean-backup/`).
+
+- **Proxmox mode (pct)**: on a Proxmox VE host `deploy-motd`, `undeploy-motd` and `bulk-generate-motd` reach containers via `pct exec`/`pct push` (by container hostname or ID) and the host itself directly. No SSH config or keys needed. Other machines keep using SSH; `HLT_TRANSPORT=ssh` forces SSH.
+
+### 🐛 Fixed
+- `bulk-generate-motd` quit silently when `~/.ssh/config` had no matching `Host` lines; its interactive mode piped wrong answers into `generate-motd`; it now also works from a plain git clone
+- Login showed `VERSION_CHECK_PLACEHOLDER: command not found` on pihole/docker/*arr hosts
+- `bulk-generate-motd` ignored the chosen ASCII style (style was read as Web UI port); now offers all styles
+- Non-interactive `generate-motd` used a different, simpler template; both modes now share one generator (stdin line 3 or `HLT_STYLE` picks the style)
+- Missing figlet fonts (`standard`, `trek`) produced an empty header; now falls back to `future`, then plain text
+- MOTD ran for every login shell (`su -`, `bash -l -c`) and leaked variables into the shell; it now only prints in interactive shells, runs in its own bash process, and is POSIX-safe
+- MOTD no longer calls `sudo pihole -v` (could hang the login on a password prompt); version checks are time-limited
+- Uptime/IP fallbacks for Alpine (no `uptime -p` / `hostname -I`)
+- `deploy-motd`: error path was unreachable under `set -e`; install is now one remote step as root or passwordless sudo
+- `deploy-motd` deleted `/etc/motd` and `/etc/update-motd.d/*` without backup; it now saves them in `/etc/hlt/` and silences them, and `undeploy-motd` restores them
+- Append mode lost the original MOTD on a second deploy
+- `uninstall.sh` removed remote MOTDs blindly; it now uses `undeploy-motd`
+- SSH helpers no longer disable host key checking (`accept-new` instead)
+
+### 🧹 Removed
+- Stale session/audit notes and generated test output from the repo
+
 ## v3.7.0-dev.06 (2026-01-04) 🧪 COMPREHENSIVE TEST COVERAGE
 
 **Major Achievement:** 65 tests passing with 97% coverage!

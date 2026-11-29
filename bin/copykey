@@ -71,7 +71,7 @@ echo -e "${BOLD}Config:${RESET}  ${CYAN}$CONFIG_FILE${RESET}"
 echo ""
 
 # Read hosts from config
-hosts=$(grep "^Host " "$CONFIG_FILE" | awk '{print $2}' | grep -v '\*' | sort -u)
+hosts=$(awk 'tolower($1)=="host" {for (i=2; i<=NF; i++) if ($i !~ /[*?!]/) print $i}' "$CONFIG_FILE" | sort -u)
 host_count=$(echo "$hosts" | wc -l)
 
 echo -e "${BOLD}Hosts found:${RESET} ${GREEN}$host_count${RESET}"

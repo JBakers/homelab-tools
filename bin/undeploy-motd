@@ -22,6 +22,8 @@ if [[ -f "$LIB_DIR/colors.sh" ]]; then
 fi
 
 # Source constants (for SSH_CONNECT_TIMEOUT, etc.)
+# shellcheck source=/dev/null
+source "$LIB_DIR/targets.sh"
 if [[ -f "$LIB_DIR/constants.sh" ]]; then
     # shellcheck source=/dev/null
     source "$LIB_DIR/constants.sh"
@@ -70,21 +72,22 @@ undeploy_single() {
     
     echo -e "${CYAN}→${RESET} Checking ${BOLD}$service${RESET}..."
     
-    # Test SSH connection with timeout
-    if ! ssh -o "ConnectTimeout=$SSH_CONNECT_TIMEOUT" -o "BatchMode=$SSH_BATCH_MODE" "$service" "echo 2>&1" &>/dev/null; then
-        echo -e "${RED}  ✗${RESET} Cannot connect to $service (timeout after ${SSH_CONNECT_TIMEOUT}s)"
+    # Resolve (pct container / this host / SSH) and test
+    if ! hlt_resolve_target "$service"; then
+        echo -e "${RED}  ✗${RESET} $service is not a container on this Proxmox node"
         return 1
     fi
-    
-    # Check if MOTD exists on remote
-    if ! ssh "$service" -- "[[ -f /etc/profile.d/00-motd.sh ]]" 2>/dev/null; then
+    if ! hlt_target_test; then
+        echo -e "${RED}  ✗${RESET} Cannot reach $service ($(hlt_target_label))"
+        return 1
+    fi
+
+    local remote_motd
+    remote_motd=$(hlt_target_cat /etc/profile.d/00-motd.sh 2>/dev/null || true)
+    if [[ -z "$remote_motd" ]]; then
         echo -e "${YELLOW}  →${RESET} No MOTD deployed on $service"
         return 0
     fi
-    
-    # Check if it's an HLT MOTD
-    local remote_motd
-    remote_motd=$(ssh "$service" -- "cat /etc/profile.d/00-motd.sh 2>/dev/null" || true)
     
     if [[ "$remote_motd" != *"HLT-MOTD-START"* ]]; then
         echo -e "${YELLOW}  ⚠${RESET} MOTD exists but was not created by HLT"
@@ -93,31 +96,49 @@ undeploy_single() {
         return 0
     fi
     
-    # Check if there's content outside HLT markers (appended mode)
-    if [[ "$remote_motd" == *"# === Appended by HLT ==="* ]]; then
-        echo -e "${YELLOW}  →${RESET} Found appended HLT MOTD, removing only HLT section..."
-        # Remove only the HLT section (from marker to end)
-        ssh "$service" -- "sudo sed -i '/# === Appended by HLT ===/,\$d' /etc/profile.d/00-motd.sh" 2>/dev/null
-        echo -e "${GREEN}  ✓${RESET} HLT section removed (original MOTD preserved)"
-        return 0
+    # One remote sh script, as root (directly or via passwordless sudo):
+    # - appended MOTD: drop only the HLT part, keep the original
+    # - full HLT MOTD: remove it and restore a replaced original if saved
+    # - restore /etc/motd and update-motd.d saved by deploy-motd (/etc/hlt)
+    # shellcheck disable=SC2016  # expanded on the remote side
+    local remote_undeploy='set -e
+f=/etc/profile.d/00-motd.sh
+if [ -f "$f" ] && grep -q "# === Appended by HLT ===" "$f"; then
+    sed -i "/# === Appended by HLT ===/,\$d" "$f"
+    echo appended
+else
+    rm -f "$f"
+    if [ -f /etc/hlt/00-motd.sh.orig ]; then
+        mv /etc/hlt/00-motd.sh.orig "$f"
+    elif [ -f /etc/profile.d/00-motd.sh.backup ]; then
+        mv /etc/profile.d/00-motd.sh.backup "$f"
     fi
-    
-    # Full HLT MOTD - remove entirely
+    echo removed
+fi
+if [ -f /etc/hlt/motd.orig ]; then
+    mv /etc/hlt/motd.orig /etc/motd
+fi
+if [ -f /etc/hlt/update-motd.disabled ]; then
+    while IFS= read -r s; do
+        [ -f "$s" ] && chmod +x "$s"
+    done < /etc/hlt/update-motd.disabled
+    rm -f /etc/hlt/update-motd.disabled
+fi
+rmdir /etc/hlt 2>/dev/null || true'
+
     echo -e "${CYAN}→${RESET} Removing HLT MOTD from ${BOLD}$service${RESET}..."
-    if ssh "$service" -- "sudo rm -f /etc/profile.d/00-motd.sh" 2>/dev/null; then
-        echo -e "${GREEN}  ✓${RESET} MOTD removed"
-    else
-        echo -e "${RED}  ✗${RESET} Failed to remove MOTD"
+    local result
+    if ! result=$(hlt_target_run "$remote_undeploy" 2>/dev/null); then
+        echo -e "${RED}  ✗${RESET} Failed to remove MOTD (root or passwordless sudo needed)"
         return 1
     fi
-    
-    # Restore backup if exists
-    if ssh "$service" -- "[[ -f /etc/profile.d/00-motd.sh.backup ]]" 2>/dev/null; then
-        if ssh "$service" -- "sudo mv /etc/profile.d/00-motd.sh.backup /etc/profile.d/00-motd.sh" 2>/dev/null; then
-            echo -e "${GREEN}  ✓${RESET} Original MOTD restored from backup"
-        fi
+
+    if [[ "$result" == *appended* ]]; then
+        echo -e "${GREEN}  ✓${RESET} HLT section removed (original MOTD preserved)"
+    else
+        echo -e "${GREEN}  ✓${RESET} MOTD removed, original system MOTD restored"
     fi
-    
+
     return 0
 }
 
@@ -132,19 +153,22 @@ undeploy_single() {
 undeploy_all() {
     local ssh_config="$HOME/.ssh/config"
     
-    if [[ ! -f "$ssh_config" ]]; then
-        echo -e "${RED}✗ Error: No SSH config found${RESET}"
-        exit 1
-    fi
-    
     echo -e "${BOLD}${CYAN}╔══════════════════════════════════════════════════════════╗"
     echo -e "║         🗑️  Bulk MOTD Undeploy                           ║"
     echo -e "╚══════════════════════════════════════════════════════════╝${RESET}"
     echo ""
     
-    # Get all hosts from SSH config
+    # Proxmox host: this host + its running containers (pct).
+    # Elsewhere: all hosts from the SSH config.
     local hosts
-    hosts=$(grep "^Host " "$ssh_config" | awk '{print $2}' | grep -v '\*' | sort -u)
+    if command -v pct &>/dev/null && [[ "${HLT_TRANSPORT:-auto}" != "ssh" ]]; then
+        hosts=$(hlt_pct_target_names)
+    elif [[ -f "$ssh_config" ]]; then
+        hosts=$(awk 'tolower($1)=="host" {for (i=2; i<=NF; i++) if ($i !~ /[*?!]/) print $i}' "$ssh_config" | sort -u)
+    else
+        echo -e "${RED}✗ Error: No SSH config found${RESET}"
+        exit 1
+    fi
     local host_count
     host_count=$(echo "$hosts" | wc -w)
     

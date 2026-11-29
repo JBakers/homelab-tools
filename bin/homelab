@@ -640,7 +640,7 @@ while true; do
                         ssh_config="$HOME/.ssh/config"
                         hosts=()
                         if [[ -f "$ssh_config" ]]; then
-                            mapfile -t hosts < <(grep "^Host " "$ssh_config" | awk '{print $2}' | grep -v '\*' | sort -u)
+                            mapfile -t hosts < <(awk 'tolower($1)=="host" {for (i=2; i<=NF; i++) if ($i !~ /[*?!]/) print $i}' "$ssh_config" | sort -u)
                         fi
                         
                         if [[ ${#hosts[@]} -gt 0 ]]; then

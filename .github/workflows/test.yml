@@ -55,6 +55,9 @@ jobs:
       - name: Start test environment
         working-directory: .test-env
         run: |
+          # results/ is bind-mounted into the testhost container, where the
+          # tests run as testuser (a different uid than the runner)
+          mkdir -p results && chmod 0777 results
           docker compose up -d
           echo "Waiting for containers to be ready..."
           sleep 10  # Wait for SSH servers to initialize

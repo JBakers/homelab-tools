@@ -152,7 +152,7 @@ fi
 # Test 8: Shebang before START marker
 if [[ -f "$TEMPLATE_DIR/test-hlt-1.sh" ]]; then
     first_line=$(head -1 "$TEMPLATE_DIR/test-hlt-1.sh")
-    if [[ "$first_line" == "#!/bin/bash" ]]; then
+    if [[ "$first_line" == "#!/bin/sh" || "$first_line" == "#!/bin/bash" ]]; then
         pass "Shebang position: At line 1 (before markers)"
     else
         fail "Shebang position: Not at line 1 (got: $first_line)"

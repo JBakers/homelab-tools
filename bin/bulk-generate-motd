@@ -19,6 +19,8 @@ LIB_DIR="$(dirname "$SCRIPT_DIR")/lib"
 source "$LIB_DIR/menu-helpers.sh"
 source "$LIB_DIR/constants.sh"
 source "$LIB_DIR/colors.sh"
+# shellcheck source=../lib/targets.sh
+source "$LIB_DIR/targets.sh"
 
 # Read choice with q to cancel - returns to menu
 # Usage: read_choice "prompt" variable default [valid_pattern]
@@ -75,12 +77,19 @@ while true; do
     echo -e "╚══════════════════════════════════════════════════════════╝${RESET}"
     echo ""
 
+    # On a Proxmox host: this host + its running containers (via pct).
+    # Elsewhere: all hosts from the SSH config.
+    use_pct=""
+    if command -v pct &>/dev/null && [[ "${HLT_TRANSPORT:-auto}" != "ssh" ]]; then
+        use_pct=1
+    fi
+
     # Check SSH config
-    if [[ ! -f "$SSH_CONFIG" ]]; then
+    if [[ -z "$use_pct" && ! -f "$SSH_CONFIG" ]]; then
         echo -e "${RED}✗ SSH config not found: $SSH_CONFIG${RESET}"
         echo ""
         echo -e "  Create it first with:"
-        echo -e "  ${GREEN}edit-ssh${RESET}"
+        echo -e "  ${GREEN}edit-hosts${RESET}"
         exit 1
     fi
 
@@ -88,18 +97,26 @@ while true; do
     mkdir -p "$TEMPLATES_DIR"
 
     # Read all hosts from SSH config
-    hosts=$(grep "^Host " "$SSH_CONFIG" | awk '{print $2}' | grep -v '\*' | sort -u)
-    host_count=$(echo "$hosts" | wc -l)
+    if [[ -n "$use_pct" ]]; then
+        hosts=$(hlt_pct_target_names)
+    else
+        hosts=$(awk 'tolower($1)=="host" {for (i=2; i<=NF; i++) if ($i !~ /[*?!]/) print $i}' "$SSH_CONFIG" | sort -u)
+    fi
+    host_count=$(printf '%s\n' "$hosts" | grep -c . || true)
 
     if [[ $host_count -eq 0 ]]; then
         echo -e "${YELLOW}⚠ No hosts found in SSH config${RESET}"
         echo ""
         echo -e "  Add hosts with:"
-        echo -e "  ${GREEN}edit-ssh${RESET}"
+        echo -e "  ${GREEN}edit-hosts${RESET}"
         exit 0
     fi
 
-    echo -e "${BOLD}Found ${GREEN}$host_count${RESET} ${BOLD}hosts in SSH config${RESET}"
+    if [[ -n "$use_pct" ]]; then
+        echo -e "${BOLD}Found ${GREEN}$host_count${RESET} ${BOLD}targets: this Proxmox host + running containers (pct)${RESET}"
+    else
+        echo -e "${BOLD}Found ${GREEN}$host_count${RESET} ${BOLD}hosts in SSH config${RESET}"
+    fi
     echo ""
     echo -e "${BOLD}${CYAN}════════════════════════════════════════════════════════════${RESET}"
     echo ""
@@ -110,7 +127,7 @@ while true; do
     
     choose_menu "Choose MOTD Style" \
         "Default Clean MOTD|Functional & informative, no ASCII art" \
-        "ASCII Art MOTD|Choose from 6 artistic styles"
+        "ASCII Art MOTD|Choose from 9 artistic styles"
     
     style_type=$((HLT_MENU_RESULT + 1))  # Convert 0-based to 1-based
     
@@ -134,6 +151,10 @@ while true; do
                     "Mono Future|Black & white, modern" \
                     "Big Mono|Large, bold" \
                     "Small/Smblock|Compact" \
+                    "Emboss|Raised effect" \
+                    "Pagga Rounded|Rounded dots" \
+                    "Trek|Sci-fi style" \
+                    "Term Wide|Terminal wide font" \
                     "PREVIEW|Show all styles"
                 
                 choice_idx=$HLT_MENU_RESULT
@@ -145,7 +166,7 @@ while true; do
                 fi
                 
                 # Handle preview (last option)
-                if [[ $choice_idx -eq 6 ]]; then
+                if [[ $choice_idx -eq 10 ]]; then
                     clear
                     echo -e "${BOLD}${CYAN}ASCII Art Preview${RESET}"
                     echo ""
@@ -158,6 +179,14 @@ while true; do
                     toilet -f bigmono9 "TEST" 2>/dev/null || echo "Style 5: Big Mono"
                     echo ""
                     toilet -f smblock "TEST" 2>/dev/null || echo "Style 6: Small/Smblock"
+                    echo ""
+                    toilet -f emboss "TEST" 2>/dev/null || echo "Style 7: Emboss"
+                    echo ""
+                    toilet -f pagga "TEST" 2>/dev/null || echo "Style 8: Pagga Rounded"
+                    echo ""
+                    toilet -f trek "TEST" 2>/dev/null || echo "Style 9: Trek (needs figlet fonts)"
+                    echo ""
+                    toilet -f term "TEST" 2>/dev/null || echo "Style 10: Term Wide"
                     echo ""
                     echo -e "${YELLOW}Press Enter to continue (q=cancel)...${RESET}"
                     read -rsn1 preview_key < /dev/tty 2>/dev/null || true
@@ -311,8 +340,9 @@ while true; do
 
             # Smart-detect: auto-generate with chosen style
             # Use proper error handling instead of set +e toggles
-            echo -e "n\n${ascii_style}\nn\n" | generate-motd "$hostname" &>/dev/null
-            gen_status=$?
+            # stdin lines: webui y/n, port, style (empty = auto-detected)
+            gen_status=0
+            printf '\n\n%s\n' "$ascii_style" | "$SCRIPT_DIR/generate-motd" "$hostname" &>/dev/null || gen_status=$?
 
             if [[ $gen_status -eq 0 && -f "$template_file" ]]; then
                 show_progress "$current" "$host_count" "$hostname" "${GREEN}✓ Generated successfully${RESET}"
@@ -328,9 +358,9 @@ while true; do
             echo -e "  ${YELLOW}→${RESET} Interactive customization..."
             echo ""
 
-            # Pre-fill with chosen ASCII style
-            echo -e "y\n${ascii_style}\nn\n" | generate-motd "$hostname"
-            gen_status=$?
+            # Real interactive run (menus need the terminal, not a pipe)
+            gen_status=0
+            "$SCRIPT_DIR/generate-motd" "$hostname" < /dev/tty || gen_status=$?
 
             if [[ $gen_status -eq 0 && -f "$template_file" ]]; then
                 echo -e "  ${GREEN}✓${RESET} Generated"
@@ -398,7 +428,7 @@ while true; do
         echo ""
         
         choose_menu "Deployment Choice" \
-            "Yes, deploy now via SSH|Start deployment immediately" \
+            "Yes, deploy now|Start deployment immediately" \
             "No, deploy manually later|Save templates, deploy later"
         
         deploy_all=$((HLT_MENU_RESULT + 1))  # Convert 0-based to 1-based
@@ -427,7 +457,7 @@ while true; do
                     echo -e "${BOLD}${CYAN}Deploying to: ${hostname}${RESET}"
 
                     # Run deploy-motd with visible output (may need user input for non-HLT MOTDs)
-                    if deploy-motd "$hostname"; then
+                    if "$SCRIPT_DIR/deploy-motd" "$hostname"; then
                         echo -e "  ${GREEN}✓${RESET} Deployed successfully"
                         deployed=$((deployed + 1))
                     else
@@ -531,7 +561,7 @@ while true; do
                 
                 for hostname in "${failed_hosts[@]}"; do
                     echo -e "${BOLD}${CYAN}Deploying to: ${hostname}${RESET}"
-                    if deploy-motd "$hostname"; then
+                    if "$SCRIPT_DIR/deploy-motd" "$hostname"; then
                         echo -e "  ${GREEN}✓${RESET} Deployed successfully"
                         retry_deployed=$((retry_deployed + 1))
                     else

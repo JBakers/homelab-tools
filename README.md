@@ -284,12 +284,17 @@ All commands are available directly in your terminal:
 | `bulk-generate-motd` | Generate for all hosts | `bulk-generate-motd` |
 | `deploy-motd` | Deploy to remote host | `deploy-motd pihole` |
 | `undeploy-motd` | Remove deployed MOTD | `undeploy-motd --all` |
+| `hlt-clean` | Remove old HLT MOTD leftovers (run on Proxmox host, dry run by default) | `hlt-clean --apply` |
 | `list-templates` | Show/preview templates | `list-templates -v` |
 | `delete-template` | Delete template(s) | `delete-template` |
 | `edit-hosts` | Manage SSH hosts | `edit-hosts` |
 | `edit-config` | Edit homelab config | `edit-config` |
 | `copykey` | Distribute SSH keys | `copykey` |
 | `cleanup-keys` | Remove SSH host keys | `cleanup-keys pihole` |
+
+### Proxmox mode
+
+Run HLT on the Proxmox VE host and it reaches your LXC containers with `pct` instead of SSH: no `~/.ssh/config` or keys needed. Use the container's hostname (e.g. `deploy-motd pihole1`) or its ID; the Proxmox host's own name deploys to the host itself. `bulk-generate-motd` and `undeploy-motd --all` then cover the host plus all running containers. Set `HLT_TRANSPORT=ssh` to use SSH anyway.
 
 ### 📖 Built-in Help
 

@@ -3,7 +3,7 @@
 ## Unreleased - MOTD overhaul & cleanup
 
 ### ✨ New
-- **`hlt-clean`**: removes MOTD leftovers of every HLT version. Run it on the Proxmox host (cleans all running LXCs via `pct exec`) or with `--ssh <host>`. Dry run by default, `--apply` to clean. Never removes files that HLT did not create.
+- **`hlt-clean`**: removes MOTD leftovers of every HLT version. Run it on the Proxmox host (cleans all running LXCs via `pct exec`) or with `--ssh <host>`. Dry run by default, `--apply` to clean. Files not made by HLT are only removed with `--remove-foreign` (a copy is kept in `/root/hlt-clean-backup/`).
 
 ### 🐛 Fixed
 - Login showed `VERSION_CHECK_PLACEHOLDER: command not found` on pihole/docker/*arr hosts

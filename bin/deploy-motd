@@ -164,9 +164,9 @@ TEMPLATE_FILE="$TEMPLATES_DIR/$SERVICE.sh"
 
 if [[ ! -f "$TEMPLATE_FILE" ]]; then
     echo -e "${RED}✗ Error: Template not found${RESET}"
-    echo -e "  Verwacht: ${CYAN}$TEMPLATE_FILE${RESET}"
+    echo -e "  Expected: ${CYAN}$TEMPLATE_FILE${RESET}"
     echo -e ""
-    echo -e "  Genereer eerst een template:"
+    echo -e "  Generate a template first:"
     echo -e "  ${GREEN}generate-motd $SERVICE${RESET}"
     exit 1
 fi
@@ -229,8 +229,7 @@ if ssh "$SERVICE" -- "[[ -f /etc/profile.d/00-motd.sh ]]" 2>/dev/null; then
         case "$motd_choice" in
             1)
                 echo -e "${YELLOW}→${RESET} Will replace"
-                # Backup existing MOTD
-                ssh "$SERVICE" -- "cp /etc/profile.d/00-motd.sh /etc/profile.d/00-motd.sh.backup 2>/dev/null || sudo cp /etc/profile.d/00-motd.sh /etc/profile.d/00-motd.sh.backup 2>/dev/null" || true
+                # The original is saved to /etc/hlt/00-motd.sh.orig during install
                 ;;
             2)
                 echo -e "${YELLOW}→${RESET} Will append"
@@ -246,83 +245,98 @@ else
     echo -e "${GREEN}✓${RESET} No existing MOTD found"
 fi
 
-# Cleanup old MOTD files (only if replacing or no existing)
-if [[ "$is_hlt_motd" == "true" ]] || [[ -z "$existing_motd" ]] || [[ "${motd_choice:-1}" == "1" ]]; then
-    ssh "$SERVICE" -- "rm -f /etc/motd /etc/update-motd.d/* 2>/dev/null || sudo rm -f /etc/motd /etc/update-motd.d/* 2>/dev/null" || true
-fi
-
-# Create profile.d directory if it doesn't exist
-ssh "$SERVICE" -- "mkdir -p /etc/profile.d 2>/dev/null || sudo mkdir -p /etc/profile.d 2>/dev/null"
-
-# Create/initialize deployment log EARLY (before any SSH operations)
-# This ensures status tracking even if deployment fails
+# ─────────────────────────────────────────────────────────────────────────────
+# Install on the target
+# ─────────────────────────────────────────────────────────────────────────────
+# Everything that touches the target runs in ONE remote sh script, as root
+# (directly, or via sudo for non-root users). The system's own MOTD sources
+# are not deleted: their state is saved in /etc/hlt/ and silenced, so
+# undeploy-motd can restore them exactly.
 DEPLOY_LOG="$HOME/.local/share/homelab-tools/deploy-log"
 mkdir -p "$(dirname "$DEPLOY_LOG")"
 
-# Deploy new MOTD
 echo -e "${YELLOW}→${RESET} Deploying..."
 
-# If appending, prepare combined file
+payload=$(mktemp)
+trap 'rm -f "$payload"' EXIT
+
 if [[ "${motd_choice:-}" == "2" ]]; then
-    # Create temp file with existing + new MOTD
-    temp_combined=$(mktemp)
-    trap 'rm -f "$temp_combined"' EXIT
-    echo "$existing_motd" > "$temp_combined"
-    echo "" >> "$temp_combined"
-    echo "# === Appended by HLT ===" >> "$temp_combined"
-    cat "$TEMPLATE_FILE" >> "$temp_combined"
-    TEMPLATE_FILE="$temp_combined"
+    # Append: keep the original (non-HLT) part, then add the HLT MOTD.
+    # On a re-deploy only the part before the HLT marker is kept, so the
+    # original is never lost.
+    original_part="${existing_motd%%# === Appended by HLT ===*}"
+    {
+        printf '%s\n\n' "$original_part"
+        echo "# === Appended by HLT ==="
+        cat "$TEMPLATE_FILE"
+    } > "$payload"
+elif [[ "$is_hlt_motd" == "true" && "$existing_motd" == *"# === Appended by HLT ==="* ]]; then
+    # Existing appended MOTD: replace only the HLT part
+    original_part="${existing_motd%%# === Appended by HLT ===*}"
+    {
+        printf '%s' "$original_part"
+        echo "# === Appended by HLT ==="
+        cat "$TEMPLATE_FILE"
+    } > "$payload"
+else
+    cp "$TEMPLATE_FILE" "$payload"
 fi
 
-# Probeer eerst zonder sudo
-if scp "$TEMPLATE_FILE" "$SERVICE:/etc/profile.d/00-motd.sh" 2>/dev/null; then
-    use_sudo=""
-else
-    # Als dat faalt, kopieer naar /tmp en verplaats met sudo
-    if scp "$TEMPLATE_FILE" "$SERVICE:/tmp/00-motd.sh" 2>/dev/null; then
-        ssh "$SERVICE" -- "sudo mv /tmp/00-motd.sh /etc/profile.d/00-motd.sh" 2>/dev/null
-        if [[ $? -eq 0 ]]; then
-            use_sudo="sudo"
-        else
-            echo -e "${RED}✗ Error copying template${RESET}"
-            echo -e ""
-            echo -e "  ${YELLOW}Possible causes:${RESET}"
-            echo -e "  - User heeft geen sudo rechten"
-            echo -e "  - /etc/profile.d/ bestaat niet en kan niet aangemaakt worden"
-            echo -e ""
-            echo -e "  ${YELLOW}Manual fix:${RESET}"
-            echo -e "  ${CYAN}ssh $SERVICE${RESET}"
-            echo -e "  ${CYAN}sudo mkdir -p /etc/profile.d${RESET}"
-            exit 1
-        fi
-    else
-        echo -e "${RED}✗ Cannot copy to remote host${RESET}"
-        exit 1
-    fi
+remote_tmp="/tmp/hlt-motd.$$.sh"
+if ! scp -q -o "ConnectTimeout=$SSH_CONNECT_TIMEOUT" -o "BatchMode=$SSH_BATCH_MODE" "$payload" "$SERVICE:$remote_tmp" 2>/dev/null; then
+    echo -e "${RED}✗ Cannot copy to remote host${RESET}"
+    exit 1
 fi
 
-# Maak executable
-if [[ -n "$use_sudo" ]]; then
-    if ! ssh "$SERVICE" -- "sudo chmod +x /etc/profile.d/00-motd.sh" 2>/dev/null; then
-        echo -e "${RED}✗ Cannot set permissions${RESET}"
-        exit 1
-    fi
-else
-    if ! ssh "$SERVICE" -- "chmod +x /etc/profile.d/00-motd.sh" 2>/dev/null; then
-        echo -e "${RED}✗ Cannot set permissions${RESET}"
-        exit 1
-    fi
+backup_original="n"
+[[ "${motd_choice:-}" == "1" ]] && backup_original="y"
+
+# shellcheck disable=SC2016  # expanded on the remote side
+remote_install='set -e
+src="$1"; backup_original="$2"
+mkdir -p /etc/hlt /etc/profile.d
+# Replace mode: keep the non-HLT MOTD that is being replaced
+if [ "$backup_original" = "y" ] && [ -f /etc/profile.d/00-motd.sh ] && [ ! -e /etc/hlt/00-motd.sh.orig ]; then
+    cp -p /etc/profile.d/00-motd.sh /etc/hlt/00-motd.sh.orig
+fi
+# Silence the static /etc/motd (saved once)
+if [ -s /etc/motd ]; then
+    [ -e /etc/hlt/motd.orig ] || cp -p /etc/motd /etc/hlt/motd.orig
+    : > /etc/motd
+fi
+# Silence the dynamic update-motd.d scripts (list saved once)
+if [ -d /etc/update-motd.d ]; then
+    for f in /etc/update-motd.d/*; do
+        [ -f "$f" ] && [ -x "$f" ] || continue
+        echo "$f" >> /etc/hlt/update-motd.disabled
+        chmod -x "$f"
+    done
+fi
+install -m 0755 "$src" /etc/profile.d/00-motd.sh
+rm -f "$src"'
+
+if ! ssh -o "ConnectTimeout=$SSH_CONNECT_TIMEOUT" -o "BatchMode=$SSH_BATCH_MODE" "$SERVICE" \
+    "if [ \"\$(id -u)\" = 0 ]; then sh -c '$remote_install' hlt '$remote_tmp' '$backup_original'; else sudo -n sh -c '$remote_install' hlt '$remote_tmp' '$backup_original'; fi" 2>/dev/null; then
+    echo -e "${RED}✗ Error installing MOTD on $SERVICE${RESET}"
+    echo -e ""
+    echo -e "  ${YELLOW}Possible causes:${RESET}"
+    echo -e "  - User is not root and has no passwordless sudo"
+    echo -e "  - Filesystem on the target is read-only"
+    echo -e ""
+    echo -e "  ${YELLOW}Tip:${RESET} use ${CYAN}User root${RESET} in ~/.ssh/config for containers"
+    ssh "$SERVICE" -- "rm -f '$remote_tmp'" 2>/dev/null || true
+    exit 1
 fi
 echo -e "${GREEN}✓${RESET} Deployed"
 
 # Update deployment log with success status
 # (Log file initialized earlier to ensure status tracking)
-template_hash=$(md5sum "$TEMPLATE_FILE" 2>/dev/null | awk '{print $1}')
+template_hash=$(md5sum "$payload" 2>/dev/null | awk '{print $1}')
 echo "$SERVICE|$SERVICE|$(date +%s)|$template_hash" >> "$DEPLOY_LOG"
 
 echo ""
-echo -e "${GREEN}✓ Deployment succesvol!${RESET}"
+echo -e "${GREEN}✓ Deployment successful!${RESET}"
 echo ""
-echo -e "${YELLOW}Test de MOTD:${RESET}"
+echo -e "${YELLOW}Test the MOTD:${RESET}"
 echo -e "  ${GREEN}ssh $SERVICE${RESET}"
 echo ""

@@ -110,7 +110,7 @@ while true; do
     
     choose_menu "Choose MOTD Style" \
         "Default Clean MOTD|Functional & informative, no ASCII art" \
-        "ASCII Art MOTD|Choose from 6 artistic styles"
+        "ASCII Art MOTD|Choose from 9 artistic styles"
     
     style_type=$((HLT_MENU_RESULT + 1))  # Convert 0-based to 1-based
     
@@ -134,6 +134,10 @@ while true; do
                     "Mono Future|Black & white, modern" \
                     "Big Mono|Large, bold" \
                     "Small/Smblock|Compact" \
+                    "Emboss|Raised effect" \
+                    "Pagga Rounded|Rounded dots" \
+                    "Trek|Sci-fi style" \
+                    "Term Wide|Terminal wide font" \
                     "PREVIEW|Show all styles"
                 
                 choice_idx=$HLT_MENU_RESULT
@@ -145,7 +149,7 @@ while true; do
                 fi
                 
                 # Handle preview (last option)
-                if [[ $choice_idx -eq 6 ]]; then
+                if [[ $choice_idx -eq 10 ]]; then
                     clear
                     echo -e "${BOLD}${CYAN}ASCII Art Preview${RESET}"
                     echo ""
@@ -158,6 +162,14 @@ while true; do
                     toilet -f bigmono9 "TEST" 2>/dev/null || echo "Style 5: Big Mono"
                     echo ""
                     toilet -f smblock "TEST" 2>/dev/null || echo "Style 6: Small/Smblock"
+                    echo ""
+                    toilet -f emboss "TEST" 2>/dev/null || echo "Style 7: Emboss"
+                    echo ""
+                    toilet -f pagga "TEST" 2>/dev/null || echo "Style 8: Pagga Rounded"
+                    echo ""
+                    toilet -f trek "TEST" 2>/dev/null || echo "Style 9: Trek (needs figlet fonts)"
+                    echo ""
+                    toilet -f term "TEST" 2>/dev/null || echo "Style 10: Term Wide"
                     echo ""
                     echo -e "${YELLOW}Press Enter to continue (q=cancel)...${RESET}"
                     read -rsn1 preview_key < /dev/tty 2>/dev/null || true
@@ -311,8 +323,9 @@ while true; do
 
             # Smart-detect: auto-generate with chosen style
             # Use proper error handling instead of set +e toggles
-            echo -e "n\n${ascii_style}\nn\n" | generate-motd "$hostname" &>/dev/null
-            gen_status=$?
+            # stdin lines: webui y/n, port, style (empty = auto-detected)
+            gen_status=0
+            printf '\n\n%s\n' "$ascii_style" | generate-motd "$hostname" &>/dev/null || gen_status=$?
 
             if [[ $gen_status -eq 0 && -f "$template_file" ]]; then
                 show_progress "$current" "$host_count" "$hostname" "${GREEN}✓ Generated successfully${RESET}"

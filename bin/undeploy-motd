@@ -93,31 +93,50 @@ undeploy_single() {
         return 0
     fi
     
-    # Check if there's content outside HLT markers (appended mode)
-    if [[ "$remote_motd" == *"# === Appended by HLT ==="* ]]; then
-        echo -e "${YELLOW}  →${RESET} Found appended HLT MOTD, removing only HLT section..."
-        # Remove only the HLT section (from marker to end)
-        ssh "$service" -- "sudo sed -i '/# === Appended by HLT ===/,\$d' /etc/profile.d/00-motd.sh" 2>/dev/null
-        echo -e "${GREEN}  ✓${RESET} HLT section removed (original MOTD preserved)"
-        return 0
+    # One remote sh script, as root (directly or via passwordless sudo):
+    # - appended MOTD: drop only the HLT part, keep the original
+    # - full HLT MOTD: remove it and restore a replaced original if saved
+    # - restore /etc/motd and update-motd.d saved by deploy-motd (/etc/hlt)
+    # shellcheck disable=SC2016  # expanded on the remote side
+    local remote_undeploy='set -e
+f=/etc/profile.d/00-motd.sh
+if [ -f "$f" ] && grep -q "# === Appended by HLT ===" "$f"; then
+    sed -i "/# === Appended by HLT ===/,\$d" "$f"
+    echo appended
+else
+    rm -f "$f"
+    if [ -f /etc/hlt/00-motd.sh.orig ]; then
+        mv /etc/hlt/00-motd.sh.orig "$f"
+    elif [ -f /etc/profile.d/00-motd.sh.backup ]; then
+        mv /etc/profile.d/00-motd.sh.backup "$f"
     fi
-    
-    # Full HLT MOTD - remove entirely
+    echo removed
+fi
+if [ -f /etc/hlt/motd.orig ]; then
+    mv /etc/hlt/motd.orig /etc/motd
+fi
+if [ -f /etc/hlt/update-motd.disabled ]; then
+    while IFS= read -r s; do
+        [ -f "$s" ] && chmod +x "$s"
+    done < /etc/hlt/update-motd.disabled
+    rm -f /etc/hlt/update-motd.disabled
+fi
+rmdir /etc/hlt 2>/dev/null || true'
+
     echo -e "${CYAN}→${RESET} Removing HLT MOTD from ${BOLD}$service${RESET}..."
-    if ssh "$service" -- "sudo rm -f /etc/profile.d/00-motd.sh" 2>/dev/null; then
-        echo -e "${GREEN}  ✓${RESET} MOTD removed"
-    else
-        echo -e "${RED}  ✗${RESET} Failed to remove MOTD"
+    local result
+    if ! result=$(ssh -o "ConnectTimeout=$SSH_CONNECT_TIMEOUT" -o "BatchMode=$SSH_BATCH_MODE" "$service" \
+        "if [ \"\$(id -u)\" = 0 ]; then sh -c '$remote_undeploy'; else sudo -n sh -c '$remote_undeploy'; fi" 2>/dev/null); then
+        echo -e "${RED}  ✗${RESET} Failed to remove MOTD (root or passwordless sudo needed)"
         return 1
     fi
-    
-    # Restore backup if exists
-    if ssh "$service" -- "[[ -f /etc/profile.d/00-motd.sh.backup ]]" 2>/dev/null; then
-        if ssh "$service" -- "sudo mv /etc/profile.d/00-motd.sh.backup /etc/profile.d/00-motd.sh" 2>/dev/null; then
-            echo -e "${GREEN}  ✓${RESET} Original MOTD restored from backup"
-        fi
+
+    if [[ "$result" == *appended* ]]; then
+        echo -e "${GREEN}  ✓${RESET} HLT section removed (original MOTD preserved)"
+    else
+        echo -e "${GREEN}  ✓${RESET} MOTD removed, original system MOTD restored"
     fi
-    
+
     return 0
 }
 

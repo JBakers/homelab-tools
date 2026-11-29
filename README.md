@@ -284,6 +284,7 @@ All commands are available directly in your terminal:
 | `bulk-generate-motd` | Generate for all hosts | `bulk-generate-motd` |
 | `deploy-motd` | Deploy to remote host | `deploy-motd pihole` |
 | `undeploy-motd` | Remove deployed MOTD | `undeploy-motd --all` |
+| `hlt-clean` | Remove old HLT MOTD leftovers (run on Proxmox host, dry run by default) | `hlt-clean --apply` |
 | `list-templates` | Show/preview templates | `list-templates -v` |
 | `delete-template` | Delete template(s) | `delete-template` |
 | `edit-hosts` | Manage SSH hosts | `edit-hosts` |

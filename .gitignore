@@ -81,3 +81,7 @@ __pycache__/
 # ───────────────────────────────────────────────────────────────────────────────
 # Dev workspace marker (blocks uninstall from dev directory)
 .dev-workspace
+
+# Generated test output
+.test-env/results/
+.test-env/ux/.ux-test-results

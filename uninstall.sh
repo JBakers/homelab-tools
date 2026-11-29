@@ -57,6 +57,9 @@ scripts=(
     "edit-config"
     "copykey"
     "cleanup-homelab"
+    "delete-template"
+    "motd-designer"
+    "hlt-clean"
 )
 
 removed=0
@@ -134,7 +137,8 @@ if [[ -f "$SSH_CONFIG" ]]; then
 
             for hostname in $hosts; do
                 echo -e "  ${CYAN}$hostname${RESET}..."
-                if ssh -o ConnectTimeout=5 -o StrictHostKeyChecking=no "$hostname" "sudo rm -f /etc/update-motd.d/99-homelab" 2>/dev/null; then
+                # undeploy-motd only removes HLT MOTDs and restores the originals
+                if /opt/homelab-tools/bin/undeploy-motd "$hostname" >/dev/null 2>&1; then
                     echo -e "    ${GREEN}✓${RESET} MOTD removed"
                     removed=$((removed + 1))
                 else

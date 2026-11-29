@@ -44,13 +44,15 @@ show_help() {
     echo "  Files that were not made by HLT are never removed, only reported."
     echo ""
     echo -e "${BOLD}OPTIONS:${RESET}"
-    echo "  (none)        Dry run on all running containers of this node"
+    echo "  (none)        Dry run on this Proxmox host + all its running containers"
     echo "  --apply       Actually make the changes"
     echo "  --remove-foreign"
     echo "                Also remove /etc/profile.d/00-motd.sh files not made by"
     echo "                HLT (e.g. from helper scripts). A copy is kept in"
     echo "                /root/hlt-clean-backup/<date>/ inside the container"
-    echo "  --ct <id>     Only this container (repeatable)"
+    echo "  --ct <id>     Only this container (repeatable, skips the host)"
+    echo "  --host        Also clean this host when using --ct/--ssh"
+    echo "  --no-host     Skip this host"
     echo "  --ssh <host>  Clean a host over SSH, e.g. a VM (repeatable)"
     echo ""
     echo -e "${BOLD}EXAMPLES:${RESET}"
@@ -188,6 +190,7 @@ MODE="dry"
 FOREIGN="keep"
 CTS=()
 SSH_HOSTS=()
+HOST=""   # clean this machine itself: default on when no --ct/--ssh given
 while [[ $# -gt 0 ]]; do
     case "$1" in
         -h|--help) show_help; exit 0 ;;
@@ -196,6 +199,8 @@ while [[ $# -gt 0 ]]; do
         --ct)
             [[ -n "${2:-}" && "$2" =~ ^[0-9]+$ ]] || { echo -e "${RED}✗ --ct needs a numeric container ID${RESET}"; exit 1; }
             CTS+=("$2"); shift ;;
+        --host) HOST="yes" ;;
+        --no-host) HOST="no" ;;
         --ssh)
             [[ -n "${2:-}" && "$2" =~ ^[a-zA-Z0-9._@-]+$ ]] || { echo -e "${RED}✗ --ssh needs a host name${RESET}"; exit 1; }
             SSH_HOSTS+=("$2"); shift ;;
@@ -206,6 +211,7 @@ done
 
 # Default target: all running containers on this Proxmox node
 if [[ ${#CTS[@]} -eq 0 && ${#SSH_HOSTS[@]} -eq 0 ]]; then
+    [[ -z "$HOST" ]] && HOST="yes"
     if ! command -v pct &>/dev/null; then
         echo -e "${RED}✗ pct not found.${RESET} Run this on the Proxmox host, or use --ssh <host>."
         exit 1
@@ -215,8 +221,12 @@ if [[ ${#CTS[@]} -eq 0 && ${#SSH_HOSTS[@]} -eq 0 ]]; then
     done < <(pct list | tail -n +2)
     if [[ ${#CTS[@]} -eq 0 ]]; then
         echo -e "${YELLOW}No running containers found${RESET}"
-        exit 0
     fi
+fi
+
+if [[ "$HOST" == "yes" && "$(id -u)" != "0" ]]; then
+    echo -e "${RED}✗ Cleaning this host needs root${RESET} (run with sudo, or use --no-host)"
+    exit 1
 fi
 
 if [[ "$MODE" == "dry" ]]; then
@@ -245,6 +255,17 @@ print_result() {
     done <<< "$output"
     echo ""
 }
+
+if [[ "$HOST" == "yes" ]]; then
+    if out=$(sh -c "$CLEAN_SCRIPT" hlt-clean "$MODE" "$FOREIGN" 2>&1); then
+        print_result "This host ($(hostname))" "$out"
+    else
+        echo -e "${BOLD}This host ($(hostname))${RESET}"
+        echo -e "  ${RED}✗ failed:${RESET} ${out:0:200}"
+        echo ""
+        failed_targets+=("this host")
+    fi
+fi
 
 for id in "${CTS[@]}"; do
     name=$(pct config "$id" 2>/dev/null | awk '/^hostname:/ {print $2}')

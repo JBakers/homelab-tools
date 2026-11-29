@@ -292,6 +292,10 @@ All commands are available directly in your terminal:
 | `copykey` | Distribute SSH keys | `copykey` |
 | `cleanup-keys` | Remove SSH host keys | `cleanup-keys pihole` |
 
+### Proxmox mode
+
+Run HLT on the Proxmox VE host and it reaches your LXC containers with `pct` instead of SSH: no `~/.ssh/config` or keys needed. Use the container's hostname (e.g. `deploy-motd pihole1`) or its ID; the Proxmox host's own name deploys to the host itself. `bulk-generate-motd` and `undeploy-motd --all` then cover the host plus all running containers. Set `HLT_TRANSPORT=ssh` to use SSH anyway.
+
 ### 📖 Built-in Help
 
 Every command has comprehensive help documentation:

@@ -5,7 +5,10 @@
 ### ✨ New
 - **`hlt-clean`**: removes MOTD leftovers of every HLT version. Run it on the Proxmox host (cleans the host itself and all running LXCs via `pct exec`) or with `--ssh <host>`. Dry run by default, `--apply` to clean. Files not made by HLT are only removed with `--remove-foreign` (a copy is kept in `/root/hlt-clean-backup/`).
 
+- **Proxmox mode (pct)**: on a Proxmox VE host `deploy-motd`, `undeploy-motd` and `bulk-generate-motd` reach containers via `pct exec`/`pct push` (by container hostname or ID) and the host itself directly. No SSH config or keys needed. Other machines keep using SSH; `HLT_TRANSPORT=ssh` forces SSH.
+
 ### 🐛 Fixed
+- `bulk-generate-motd` quit silently when `~/.ssh/config` had no matching `Host` lines; its interactive mode piped wrong answers into `generate-motd`; it now also works from a plain git clone
 - Login showed `VERSION_CHECK_PLACEHOLDER: command not found` on pihole/docker/*arr hosts
 - `bulk-generate-motd` ignored the chosen ASCII style (style was read as Web UI port); now offers all styles
 - Non-interactive `generate-motd` used a different, simpler template; both modes now share one generator (stdin line 3 or `HLT_STYLE` picks the style)

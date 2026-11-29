@@ -22,6 +22,8 @@ if [[ -f "$LIB_DIR/colors.sh" ]]; then
 fi
 
 # Source constants (for SSH_CONNECT_TIMEOUT, etc.)
+# shellcheck source=/dev/null
+source "$LIB_DIR/targets.sh"
 if [[ -f "$LIB_DIR/constants.sh" ]]; then
     # shellcheck source=/dev/null
     source "$LIB_DIR/constants.sh"
@@ -70,21 +72,22 @@ undeploy_single() {
     
     echo -e "${CYAN}→${RESET} Checking ${BOLD}$service${RESET}..."
     
-    # Test SSH connection with timeout
-    if ! ssh -o "ConnectTimeout=$SSH_CONNECT_TIMEOUT" -o "BatchMode=$SSH_BATCH_MODE" "$service" "echo 2>&1" &>/dev/null; then
-        echo -e "${RED}  ✗${RESET} Cannot connect to $service (timeout after ${SSH_CONNECT_TIMEOUT}s)"
+    # Resolve (pct container / this host / SSH) and test
+    if ! hlt_resolve_target "$service"; then
+        echo -e "${RED}  ✗${RESET} $service is not a container on this Proxmox node"
         return 1
     fi
-    
-    # Check if MOTD exists on remote
-    if ! ssh "$service" -- "[[ -f /etc/profile.d/00-motd.sh ]]" 2>/dev/null; then
+    if ! hlt_target_test; then
+        echo -e "${RED}  ✗${RESET} Cannot reach $service ($(hlt_target_label))"
+        return 1
+    fi
+
+    local remote_motd
+    remote_motd=$(hlt_target_cat /etc/profile.d/00-motd.sh 2>/dev/null || true)
+    if [[ -z "$remote_motd" ]]; then
         echo -e "${YELLOW}  →${RESET} No MOTD deployed on $service"
         return 0
     fi
-    
-    # Check if it's an HLT MOTD
-    local remote_motd
-    remote_motd=$(ssh "$service" -- "cat /etc/profile.d/00-motd.sh 2>/dev/null" || true)
     
     if [[ "$remote_motd" != *"HLT-MOTD-START"* ]]; then
         echo -e "${YELLOW}  ⚠${RESET} MOTD exists but was not created by HLT"
@@ -125,8 +128,7 @@ rmdir /etc/hlt 2>/dev/null || true'
 
     echo -e "${CYAN}→${RESET} Removing HLT MOTD from ${BOLD}$service${RESET}..."
     local result
-    if ! result=$(ssh -o "ConnectTimeout=$SSH_CONNECT_TIMEOUT" -o "BatchMode=$SSH_BATCH_MODE" "$service" \
-        "if [ \"\$(id -u)\" = 0 ]; then sh -c '$remote_undeploy'; else sudo -n sh -c '$remote_undeploy'; fi" 2>/dev/null); then
+    if ! result=$(hlt_target_run "$remote_undeploy" 2>/dev/null); then
         echo -e "${RED}  ✗${RESET} Failed to remove MOTD (root or passwordless sudo needed)"
         return 1
     fi
@@ -151,19 +153,22 @@ rmdir /etc/hlt 2>/dev/null || true'
 undeploy_all() {
     local ssh_config="$HOME/.ssh/config"
     
-    if [[ ! -f "$ssh_config" ]]; then
-        echo -e "${RED}✗ Error: No SSH config found${RESET}"
-        exit 1
-    fi
-    
     echo -e "${BOLD}${CYAN}╔══════════════════════════════════════════════════════════╗"
     echo -e "║         🗑️  Bulk MOTD Undeploy                           ║"
     echo -e "╚══════════════════════════════════════════════════════════╝${RESET}"
     echo ""
     
-    # Get all hosts from SSH config
+    # Proxmox host: this host + its running containers (pct).
+    # Elsewhere: all hosts from the SSH config.
     local hosts
-    hosts=$(awk 'tolower($1)=="host" {for (i=2; i<=NF; i++) if ($i !~ /[*?!]/) print $i}' "$ssh_config" | sort -u)
+    if command -v pct &>/dev/null && [[ "${HLT_TRANSPORT:-auto}" != "ssh" ]]; then
+        hosts=$(hlt_pct_target_names)
+    elif [[ -f "$ssh_config" ]]; then
+        hosts=$(awk 'tolower($1)=="host" {for (i=2; i<=NF; i++) if ($i !~ /[*?!]/) print $i}' "$ssh_config" | sort -u)
+    else
+        echo -e "${RED}✗ Error: No SSH config found${RESET}"
+        exit 1
+    fi
     local host_count
     host_count=$(echo "$hosts" | wc -w)
     

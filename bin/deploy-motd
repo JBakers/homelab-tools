@@ -29,6 +29,9 @@ if [[ -f "$LIB_DIR/colors.sh" ]]; then
     # shellcheck source=/dev/null
     source "$LIB_DIR/colors.sh"
 fi
+# Source target transport (pct / local / ssh)
+# shellcheck source=/dev/null
+source "$LIB_DIR/targets.sh"
 # Source constants
 if [[ -f "$LIB_DIR/constants.sh" ]]; then
     # shellcheck source=/dev/null
@@ -179,31 +182,41 @@ echo -e "${BOLD}Service: ${GREEN}$SERVICE${RESET}"
 echo -e "Template: ${CYAN}$TEMPLATE_FILE${RESET}"
 echo ""
 
-# Test SSH connection
-echo -e "${YELLOW}→${RESET} Test SSH connection..."
-if ! ssh -o "ConnectTimeout=$SSH_CONNECT_TIMEOUT" -o "BatchMode=$SSH_BATCH_MODE" "$SERVICE" "echo 2>&1" &>/dev/null; then
-    echo -e "${RED}✗ Cannot connect to $SERVICE${RESET}"
-    echo -e ""
-    echo -e "  Check:"
-    echo -e "  1. SSH config: ${CYAN}~/.ssh/config${RESET}"
-    echo -e "  2. SSH keys are configured"
-    echo -e "  3. Container is online"
-    echo -e ""
-    echo -e "  Example SSH config entry:"
-    echo -e "  ${CYAN}Host $SERVICE${RESET}"
-    echo -e "  ${CYAN}  HostName 192.168.1.xx${RESET}"
-    echo -e "  ${CYAN}  User root${RESET}"
+# Resolve and test the target (pct container, this Proxmox host, or SSH)
+if ! hlt_resolve_target "$SERVICE"; then
+    echo -e "${RED}✗ $SERVICE is not a container on this Proxmox node${RESET}"
     exit 1
 fi
-echo -e "${GREEN}✓${RESET} SSH connection OK"
+echo -e "${YELLOW}→${RESET} Testing connection ($(hlt_target_label))..."
+if ! hlt_target_test; then
+    echo -e "${RED}✗ Cannot reach $SERVICE${RESET}"
+    echo -e ""
+    case "$HLT_TARGET_KIND" in
+        pct)   echo -e "  Container $HLT_TARGET_ID is not running" ;;
+        local) echo -e "  Run as root to deploy on this host" ;;
+        *)
+            echo -e "  Check:"
+            echo -e "  1. SSH config: ${CYAN}~/.ssh/config${RESET}"
+            echo -e "  2. SSH keys are configured"
+            echo -e "  3. Container is online"
+            echo -e ""
+            echo -e "  Example SSH config entry:"
+            echo -e "  ${CYAN}Host $SERVICE${RESET}"
+            echo -e "  ${CYAN}  HostName 192.168.1.xx${RESET}"
+            echo -e "  ${CYAN}  User root${RESET}"
+            ;;
+    esac
+    exit 1
+fi
+echo -e "${GREEN}✓${RESET} Connection OK ($(hlt_target_label))"
 
 # Check for existing MOTD
 echo -e "${YELLOW}→${RESET} Checking for existing MOTD..."
 existing_motd=""
 is_hlt_motd=false
 
-if ssh "$SERVICE" -- "[[ -f /etc/profile.d/00-motd.sh ]]" 2>/dev/null; then
-    existing_motd=$(ssh "$SERVICE" -- "cat /etc/profile.d/00-motd.sh 2>/dev/null" || true)
+existing_motd=$(hlt_target_cat /etc/profile.d/00-motd.sh 2>/dev/null || true)
+if [[ -n "$existing_motd" ]]; then
     
     # Check for HLT marker
     if [[ "$existing_motd" == *"HLT-MOTD-START"* ]]; then
@@ -283,7 +296,7 @@ else
 fi
 
 remote_tmp="/tmp/hlt-motd.$$.sh"
-if ! scp -q -o "ConnectTimeout=$SSH_CONNECT_TIMEOUT" -o "BatchMode=$SSH_BATCH_MODE" "$payload" "$SERVICE:$remote_tmp" 2>/dev/null; then
+if ! hlt_target_push "$payload" "$remote_tmp" 2>/dev/null; then
     echo -e "${RED}✗ Cannot copy to remote host${RESET}"
     exit 1
 fi
@@ -315,8 +328,7 @@ fi
 install -m 0755 "$src" /etc/profile.d/00-motd.sh
 rm -f "$src"'
 
-if ! ssh -o "ConnectTimeout=$SSH_CONNECT_TIMEOUT" -o "BatchMode=$SSH_BATCH_MODE" "$SERVICE" \
-    "if [ \"\$(id -u)\" = 0 ]; then sh -c '$remote_install' hlt '$remote_tmp' '$backup_original'; else sudo -n sh -c '$remote_install' hlt '$remote_tmp' '$backup_original'; fi" 2>/dev/null; then
+if ! hlt_target_run "$remote_install" "$remote_tmp" "$backup_original" 2>/dev/null; then
     echo -e "${RED}✗ Error installing MOTD on $SERVICE${RESET}"
     echo -e ""
     echo -e "  ${YELLOW}Possible causes:${RESET}"
@@ -324,7 +336,8 @@ if ! ssh -o "ConnectTimeout=$SSH_CONNECT_TIMEOUT" -o "BatchMode=$SSH_BATCH_MODE"
     echo -e "  - Filesystem on the target is read-only"
     echo -e ""
     echo -e "  ${YELLOW}Tip:${RESET} use ${CYAN}User root${RESET} in ~/.ssh/config for containers"
-    ssh "$SERVICE" -- "rm -f '$remote_tmp'" 2>/dev/null || true
+    # shellcheck disable=SC2016
+    hlt_target_run 'rm -f "$1"' "$remote_tmp" 2>/dev/null || true
     exit 1
 fi
 echo -e "${GREEN}✓${RESET} Deployed"
@@ -338,5 +351,9 @@ echo ""
 echo -e "${GREEN}✓ Deployment successful!${RESET}"
 echo ""
 echo -e "${YELLOW}Test the MOTD:${RESET}"
-echo -e "  ${GREEN}ssh $SERVICE${RESET}"
+case "$HLT_TARGET_KIND" in
+    pct)   echo -e "  ${GREEN}pct enter $HLT_TARGET_ID${RESET}  (then: ${GREEN}bash -l${RESET})" ;;
+    local) echo -e "  ${GREEN}bash -l${RESET}" ;;
+    *)     echo -e "  ${GREEN}ssh $SERVICE${RESET}" ;;
+esac
 echo ""

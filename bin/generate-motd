@@ -668,14 +668,16 @@ fi
 
 # Ask if deploy immediately using arrow menu
 choose_menu "Deploy now?" \
-    "Yes, deploy via SSH|Deploy template to $SERVICE" \
+    "Yes, deploy now|Deploy template to $SERVICE" \
     "No, later|Save template, deploy manually later"
 
 case $HLT_MENU_RESULT in
     0)
         # Deploy now
         echo ""
-        if command -v deploy-motd &> /dev/null; then
+        if [[ -x "$SCRIPT_DIR/deploy-motd" ]]; then
+            "$SCRIPT_DIR/deploy-motd" "$SERVICE"
+        elif command -v deploy-motd &> /dev/null; then
             deploy-motd "$SERVICE"
         else
             echo -e "${RED}✗ deploy-motd command not found${RESET}"
